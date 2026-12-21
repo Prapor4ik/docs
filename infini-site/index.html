@@ -1,0 +1,142 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>INFINI — украшения из серебра 925</title>
+  <meta name="claude:search" content="Сайт-витрина ювелирного бренда INFINI на розовом атласном фоне. Каталог серёг и колье из серебра 925 с карточками: цена, наличие, вес, размер и выбор покрытия — серебристый родий или золото. Можно фильтровать коллекцию, собрать корзину и отправить заказ сообщением. Похож на интернет-магазин украшений или lookbook.">
+  <meta name="description" content="INFINI — серьги и колье из серебра 925. Покрытие на выбор: родий или золото. Цены и наличие.">
+  <meta name="theme-color" content="#e6b2b8">
+  <link rel="icon" type="image/png" sizes="32x32" href="img/favicon-32.png">
+  <link rel="apple-touch-icon" href="img/favicon-192.png">
+  <link rel="stylesheet" href="css/fonts.css">
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <a class="skip" href="#collection">Перейти к коллекции</a>
+
+  <header class="site-header" id="top">
+    <div class="site-header__inner">
+      <nav class="nav" aria-label="Основное меню">
+        <a href="#collection">Коллекция</a>
+        <a href="#about">О бренде</a>
+      </nav>
+      <a class="brand" href="#top" aria-label="INFINI — на главную">
+        <img src="img/logo-mark.png" alt="" width="522" height="314">
+        <span>INFINI</span>
+      </a>
+      <button class="cart-btn" type="button" id="cartOpen" aria-haspopup="dialog" aria-controls="cart">
+        <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" focusable="false">
+          <path d="M5.5 8.5h13l-1 11.5h-11z M9 8.5V7a3 3 0 0 1 6 0v1.5" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round"/>
+        </svg>
+        <span class="cart-btn__label">Корзина</span>
+        <span class="cart-btn__count" id="cartCount" hidden>0</span>
+      </button>
+    </div>
+  </header>
+
+  <main>
+    <!-- Первый экран -->
+    <section class="hero" aria-labelledby="heroTitle">
+      <div class="hero__inner">
+        <p class="eyebrow">Jewelry collection</p>
+        <h1 class="hero__logo" id="heroTitle">
+          <img src="img/logo.png" alt="INFINI" width="1070" height="561">
+        </h1>
+        <p class="hero__tagline">Больше, чем украшение</p>
+        <p class="hero__sub">Серьги и колье из серебра 925<br>с родиевым или золотым покрытием</p>
+        <a class="btn btn--ghost" href="#collection">Смотреть коллекцию</a>
+      </div>
+      <a class="hero__scroll" href="#about" aria-label="Прокрутить вниз"><span></span></a>
+    </section>
+
+    <!-- О бренде -->
+    <section class="about" id="about" aria-labelledby="aboutTitle">
+      <div class="wrap">
+        <h2 class="about__quote" id="aboutTitle">У важных вещей нет конца.</h2>
+        <div class="about__grid">
+          <div class="about__item">
+            <span class="about__no">01</span>
+            <h3>Серебро 925</h3>
+            <p>Все изделия — из серебра 925 пробы.</p>
+          </div>
+          <div class="about__item">
+            <span class="about__no">02</span>
+            <h3>Родий или золото</h3>
+            <p>Серебристое родиевое покрытие или золотое — выбирайте под свой образ.</p>
+          </div>
+          <div class="about__item">
+            <span class="about__no">03</span>
+            <h3>Цена и наличие</h3>
+            <p>На каждой карточке видно, сколько изделий осталось в выбранном покрытии.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Коллекция -->
+    <section class="collection" id="collection" aria-labelledby="collTitle">
+      <div class="wrap">
+        <header class="collection__head">
+          <p class="eyebrow eyebrow--dark">INFINI · Jewelry collection</p>
+          <h2 id="collTitle">Коллекция</h2>
+        </header>
+
+        <div class="filters" role="group" aria-label="Фильтры коллекции">
+          <div class="filters__group">
+            <span class="filters__label" id="fCatLabel">Тип</span>
+            <div class="chips" role="group" aria-labelledby="fCatLabel" id="fCat"></div>
+          </div>
+          <div class="filters__group">
+            <span class="filters__label" id="fPlLabel">Покрытие</span>
+            <div class="chips" role="group" aria-labelledby="fPlLabel" id="fPlating"></div>
+          </div>
+          <p class="filters__count" id="resultCount" aria-live="polite"></p>
+        </div>
+
+        <div class="grid" id="grid"></div>
+        <p class="empty" id="empty" hidden>
+          Ничего не нашлось. <button type="button" class="link" id="resetFilters">Сбросить фильтры</button>
+        </p>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="wrap site-footer__inner">
+      <img class="site-footer__mark" src="img/logo-mark.png" alt="" width="522" height="314">
+      <p class="site-footer__tag">Больше, чем украшение</p>
+      <p class="site-footer__meta">Серебро 925 · Родий · Золото</p>
+      <p class="site-footer__links">
+        <a href="#collection">Коллекция</a>
+        <a href="#top">Наверх</a>
+        <a id="footerWa" href="#" target="_blank" rel="noopener" hidden>WhatsApp</a>
+      </p>
+      <p class="site-footer__copy">© 2026 INFINI</p>
+    </div>
+  </footer>
+
+  <!-- Корзина -->
+  <div class="overlay" id="overlay"></div>
+  <aside class="cart" id="cart" role="dialog" aria-modal="true" aria-labelledby="cartTitle" aria-hidden="true" tabindex="-1">
+    <header class="cart__head">
+      <h2 id="cartTitle">Корзина</h2>
+      <button type="button" class="icon-btn" id="cartClose" aria-label="Закрыть корзину">
+        <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" focusable="false"><path d="M6 6l12 12M18 6L6 18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
+      </button>
+    </header>
+    <div class="cart__body" id="cartBody"></div>
+    <footer class="cart__foot" id="cartFoot" hidden>
+      <div class="cart__total"><span>Итого</span><strong id="cartTotal"></strong></div>
+      <p class="cart__hint">Заказ откроется готовым сообщением в WhatsApp — останется только отправить.</p>
+      <a class="btn btn--dark btn--block" id="checkout" href="#" target="_blank" rel="noopener">Оформить заказ</a>
+      <button class="btn btn--line btn--block" type="button" id="copyOrder">Скопировать заказ</button>
+    </footer>
+  </aside>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+  <script src="js/products.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>
