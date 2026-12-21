@@ -42,91 +42,91 @@ window.INFINI = {
       id: 1, category: "earrings", type: "Серьги-пусеты",
       name: "Рассвет", tagline: "Первый свет нового дня.",
       weight: 1.9, size: "8,5 × 6,3 мм",
-      image: "img/products/p01.jpg", photoPlating: "gold",
+      image: "img/products/p01.webp", photoPlating: "gold",
       price: { rhodium: 9000, gold: 9000 }, stock: { rhodium: 1, gold: 3 }
     },
     {
       id: 2, category: "earrings", type: "Серьги-кольца",
       name: "Капля", tagline: "Один миг, который хочется сохранить.",
       weight: 3.8, size: "внутренний диаметр 10 мм",
-      image: "img/products/p02.jpg", photoPlating: "gold",
+      image: "img/products/p02.webp", photoPlating: "gold",
       price: { rhodium: 13500, gold: 13500 }, stock: { rhodium: 4, gold: 2 }
     },
     {
       id: 3, category: "earrings", type: "Серьги-подвески",
       name: "Звезда", tagline: "Свет, который ведёт вперёд.",
       weight: 1.4, size: "длина 21,8 мм",
-      image: "img/products/p03.jpg", photoPlating: "gold",
+      image: "img/products/p03.webp", photoPlating: "gold",
       price: { rhodium: 7500, gold: 7500 }, stock: { rhodium: 3, gold: 3 }
     },
     {
       id: 4, category: "earrings", type: "Серьги-подвески",
       name: "Русалка", tagline: "Море живёт внутри тебя.",
       weight: 1.8,
-      image: "img/products/p04.jpg", photoPlating: "rhodium",
+      image: "img/products/p04.webp", photoPlating: "rhodium",
       price: { rhodium: 10000, gold: 10000 }, stock: { rhodium: 6, gold: 0 }
     },
     {
       id: 5, category: "earrings", type: "Серьги",
       name: "Бабочка", tagline: "Лёгкость — это тоже выбор.",
       weight: 1.5,
-      image: "img/products/p05.jpg", photoPlating: "rhodium",
+      image: "img/products/p05.webp", photoPlating: "rhodium",
       price: { rhodium: 8000, gold: 8000 }, stock: { rhodium: 6, gold: 0 }
     },
     {
       id: 6, category: "earrings", type: "Серьги-пусеты",
       name: "Гинкго", tagline: "Сила, которая живёт веками.",
       weight: 1.6,
-      image: "img/products/p06.jpg", photoPlating: "gold",
+      image: "img/products/p06.webp", photoPlating: "gold",
       price: { rhodium: 8000, gold: 8000 }, stock: { rhodium: 0, gold: 6 }
     },
     {
       id: 7, category: "earrings", type: "Серьги-подвески",
       name: "Жемчужина", tagline: "Тихая роскошь без лишних слов.",
       weight: 2.1,
-      image: "img/products/p07.jpg", photoPlating: "rhodium",
+      image: "img/products/p07.webp", photoPlating: "rhodium",
       price: { rhodium: 10500, gold: 10500 }, stock: { rhodium: 6, gold: 0 }
     },
     {
       id: 8, category: "earrings", type: "Серьги-подвески",
       name: "Ажур", tagline: "Тепло, сплетённое из узоров.",
       weight: 2.9,
-      image: "img/products/p08.jpg", photoPlating: "rhodium",
+      image: "img/products/p08.webp", photoPlating: "rhodium",
       price: { rhodium: 11000, gold: 11000 }, stock: { rhodium: 6, gold: 0 }
     },
     {
       id: 9, category: "earrings", type: "Серьги-кольца",
       name: "Круг", tagline: "У круга нет ни начала, ни конца.",
       weight: 2.2, size: "ширина 12,4 мм, толщина 4,5 мм",
-      image: "img/products/p09.jpg", photoPlating: "gold",
+      image: "img/products/p09.webp", photoPlating: "gold",
       price: { rhodium: 9000, gold: 9000 }, stock: { rhodium: 3, gold: 3 }
     },
     {
       id: 10, category: "necklaces", type: "Колье с подвеской",
       name: "Замок", tagline: "Храни самое важное.",
       weight: 3.1, size: "подвеска 19,9 × 12,9 мм", chain: "42 + 3 см",
-      image: "img/products/p10.jpg", photoPlating: "rhodium",
+      image: "img/products/p10.webp", photoPlating: "rhodium",
       price: { rhodium: 12500, gold: 12500 }, stock: { rhodium: 6, gold: 0 }
     },
     {
       id: 11, category: "necklaces", type: "Колье с подвеской",
       name: "Небо", tagline: "Спокойствие, которое всегда с тобой.",
       weight: 3.2, chain: "42 + 3 см",
-      image: "img/products/p11.jpg", photoPlating: "rhodium",
+      image: "img/products/p11.webp", photoPlating: "rhodium",
       price: { rhodium: 13500, gold: 13500 }, stock: { rhodium: 6, gold: 0 }
     },
     {
       id: 12, category: "necklaces", type: "Колье с подвеской",
       name: "Эхо", tagline: "Чувства, которые возвращаются.",
       weight: 3.8, size: "подвеска 20,5 × 20,1 мм", chain: "42 + 3 см",
-      image: "img/products/p12.jpg", photoPlating: "rhodium",
+      image: "img/products/p12.webp", photoPlating: "rhodium",
       price: { rhodium: 15500, gold: 15500 }, stock: { rhodium: 6, gold: 0 }
     },
     {
       id: 13, category: "necklaces", type: "Колье",
       name: "Сфера", tagline: "Идеальная форма — простота.",
       weight: 1.5, chain: "42 + 3 см",
-      image: "img/products/p13.jpg", photoPlating: "gold",
+      image: "img/products/p13.webp", photoPlating: "gold",
       price: { rhodium: 8500, gold: 8500 }, stock: { rhodium: 0, gold: 6 }
     }
   ]
