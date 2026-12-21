@@ -105,7 +105,7 @@ h1, h2, h3, p { margin: 0; }
 
 .brand { grid-column: 2; display: flex; align-items: center; gap: 12px; text-decoration: none; justify-self: center; opacity: 0; transform: translateY(-6px); pointer-events: none; transition: opacity .35s var(--ease), transform .35s var(--ease); }
 .site-header.is-scrolled .brand { opacity: 1; transform: none; pointer-events: auto; }
-.brand img { height: 30px; width: auto; filter: drop-shadow(0 1px 1.5px rgba(120, 60, 70, .45)); }
+.brand img { height: 36px; width: auto; }
 .brand span { font-family: var(--serif); font-weight: 500; font-size: 23px; letter-spacing: .42em; margin-right: -.42em; color: #fff; text-shadow: 0 1px 2px rgba(130, 70, 80, .5); }
 
 .cart-btn {
@@ -134,7 +134,7 @@ h1, h2, h3, p { margin: 0; }
 }
 .hero__inner { display: flex; flex-direction: column; align-items: center; }
 .hero__logo { width: min(560px, 82vw); margin: 22px 0 18px; }
-.hero__logo img { width: 100%; filter: drop-shadow(0 2px 3px rgba(130, 70, 80, .3)); }
+.hero__logo img { width: 100%; }
 .hero__tagline { font-family: var(--serif); font-style: italic; font-size: clamp(26px, 4vw, 36px); letter-spacing: .01em; color: #fff; text-shadow: 0 1px 3px rgba(130, 70, 80, .4); }
 .hero__sub { margin: 14px 0 34px; font-size: 15px; line-height: 1.7; color: var(--ink); max-width: 34ch; }
 
@@ -325,7 +325,7 @@ h1, h2, h3, p { margin: 0; }
 /* ---------- Подвал ---------- */
 .site-footer { background: linear-gradient(180deg, #e3aab1, var(--pink-500)); padding: 64px 0 40px; text-align: center; }
 .site-footer__inner { display: flex; flex-direction: column; align-items: center; gap: 10px; }
-.site-footer__mark { height: 64px; width: auto; filter: drop-shadow(0 1px 2px rgba(120, 60, 70, .45)); margin-bottom: 8px; }
+.site-footer__mark { height: 72px; width: auto; margin-bottom: 8px; }
 .site-footer__tag { font-family: var(--serif); font-style: italic; font-size: 28px; color: #fff; text-shadow: 0 1px 3px rgba(130, 70, 80, .4); }
 .site-footer__meta { font-size: 12px; letter-spacing: .26em; text-transform: uppercase; }
 .site-footer__links { display: flex; gap: 26px; margin-top: 14px; font-size: 14px; }
@@ -406,7 +406,7 @@ h1, h2, h3, p { margin: 0; }
   .to-top { width: 40px; height: 40px; }
   .nav { display: none; }
   .site-header__inner { grid-template-columns: 1fr auto 1fr; }
-  .brand img { height: 26px; }
+  .brand img { height: 30px; }
   .brand span { font-size: 20px; }
   .cart-btn__label { display: none; }
   .cart-btn { padding: 10px 12px; }
