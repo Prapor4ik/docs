@@ -1,0 +1,5 @@
+numpy
+opencv-python-headless
+potracer
+# необязательно, только для нейросетевого увеличения в upscale.py (нужна версия 4.x):
+# opencv-contrib-python-headless==4.11.0.86
