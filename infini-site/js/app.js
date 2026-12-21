@@ -6,6 +6,13 @@
   var PRODUCTS = DATA.products;
   var PLATINGS = DATA.platings;
   var CART_KEY = "infini-cart-v1";
+  var VIEW_KEY = "infini-view-v1";
+  var SORTS = {
+    "default": "По порядку",
+    "price-asc": "Сначала дешевле",
+    "price-desc": "Сначала дороже",
+    "stock": "Сначала в наличии"
+  };
   var ON_ORDER_CAP = 10; // сколько штук «под заказ» можно положить в корзину
 
   var $ = function (sel, root) { return (root || document).querySelector(sel); };
@@ -55,6 +62,7 @@
     plating: "all",
     sel: {},            // выбранное покрытие по изделиям (id -> ключ)
     cart: loadCart(),   // [{id, plating, qty}]
+    view: loadView(),   // вид коллекции: столбцы, список, подробности, сортировка
     lastFocus: null
   };
 
@@ -77,6 +85,23 @@
   }
   function saveCart() {
     try { localStorage.setItem(CART_KEY, JSON.stringify(state.cart)); } catch (e) { /* без хранилища тоже работает */ }
+  }
+
+  function loadView() {
+    var v = { cols: 0, list: false, details: true, sort: "default" };
+    try {
+      var raw = JSON.parse(localStorage.getItem(VIEW_KEY) || "{}");
+      if (raw && typeof raw === "object") {
+        if (raw.cols >= 1 && raw.cols <= 4) v.cols = raw.cols | 0;
+        v.list = raw.list === true;
+        v.details = raw.details !== false;
+        if (SORTS[raw.sort]) v.sort = raw.sort;
+      }
+    } catch (e) { /* без хранилища — настройки по умолчанию */ }
+    return v;
+  }
+  function saveView() {
+    try { localStorage.setItem(VIEW_KEY, JSON.stringify(state.view)); } catch (e) { /* ok */ }
   }
 
   /* ---------- фильтры ---------- */
@@ -121,8 +146,10 @@
 
   function cardHtml(p, i) {
     var swatches = Object.keys(PLATINGS).map(function (k) {
-      return '<button type="button" class="sw sw--' + k + '" data-plating="' + k + '" aria-pressed="false">' +
-        '<i class="sw__dot"></i><span>' + esc(platingLabel(p, k)) + "</span></button>";
+      var label = platingLabel(p, k);
+      return '<button type="button" class="sw sw--' + k + '" data-plating="' + k + '" aria-pressed="false" ' +
+        'aria-label="' + esc(label) + '" title="' + esc(label) + '">' +
+        '<i class="sw__dot"></i><span>' + esc(label) + "</span></button>";
     }).join("");
 
     return '<article class="card" data-id="' + p.id + '" style="--i:' + i + '">' +
@@ -130,21 +157,25 @@
         '<img src="' + esc(p.image) + '" alt="' + esc(p.type + " «" + p.name + "»") + '" width="640" height="640" loading="lazy" decoding="async">' +
         '<span class="card__photo-note" data-role="note" hidden></span>' +
       "</div>" +
-      '<div class="card__body">' +
-        '<p class="card__type">' + esc(p.type) + "</p>" +
-        '<h3 class="card__title"><span class="card__no">' + pad(p.id) + ".</span> " + esc(p.name) + "</h3>" +
-        '<p class="card__tag">' + esc(p.tagline) + "</p>" +
-        '<ul class="specs">' + specsHtml(p) + "</ul>" +
-        '<div class="plating" role="group" aria-label="Покрытие: ' + esc(p.name) + '">' +
-          '<span class="plating__label">Покрытие</span>' +
-          '<div class="plating__opts">' + swatches + "</div>" +
+      '<div class="card__body"><div class="card__inner">' +
+        '<div class="card__main">' +
+          '<p class="card__type">' + esc(p.type) + "</p>" +
+          '<h3 class="card__title"><span class="card__no">' + pad(p.id) + ".</span> " + esc(p.name) + "</h3>" +
+          '<p class="card__tag">' + esc(p.tagline) + "</p>" +
+          '<ul class="specs">' + specsHtml(p) + "</ul>" +
         "</div>" +
-        '<p class="avail" data-role="avail"><i></i><span></span></p>' +
-        '<div class="buy">' +
-          '<p class="price" data-role="price"></p>' +
-          '<button type="button" class="btn btn--dark btn--sm" data-action="add" data-role="btn"></button>' +
+        '<div class="card__side">' +
+          '<div class="plating" role="group" aria-label="Покрытие: ' + esc(p.name) + '">' +
+            '<span class="plating__label"><span class="plating__word">Покрытие</span><em class="plating__current" data-role="current"></em></span>' +
+            '<div class="plating__opts">' + swatches + "</div>" +
+          "</div>" +
+          '<p class="avail" data-role="avail"><i></i><span></span></p>' +
+          '<div class="buy">' +
+            '<p class="price" data-role="price"></p>' +
+            '<button type="button" class="btn btn--dark btn--sm" data-action="add" data-role="btn"></button>' +
+          "</div>" +
         "</div>" +
-      "</div>" +
+      "</div></div>" +
     "</article>";
   }
 
@@ -156,6 +187,7 @@
     $$(".sw", card).forEach(function (b) {
       b.setAttribute("aria-pressed", String(b.getAttribute("data-plating") === sel));
     });
+    $('[data-role="current"]', card).textContent = platingLabel(p, sel);
 
     $('[data-role="price"]', card).textContent = money(priceOf(p, sel));
 
@@ -179,13 +211,64 @@
     }
   }
 
+  function sortList(list) {
+    var mode = state.view.sort;
+    if (mode === "default") return list;
+    return list.slice().sort(function (a, b) {
+      var sa = selected(a), sb = selected(b);
+      if (mode === "price-asc") return priceOf(a, sa) - priceOf(b, sb) || a.id - b.id;
+      if (mode === "price-desc") return priceOf(b, sb) - priceOf(a, sa) || a.id - b.id;
+      return (stockOf(b, sb) > 0) - (stockOf(a, sa) > 0) || a.id - b.id; // «в наличии» вперёд
+    });
+  }
+
   function renderGrid() {
-    var list = PRODUCTS.filter(visible);
+    var list = sortList(PRODUCTS.filter(visible));
     gridEl.innerHTML = list.map(cardHtml).join("");
     $$(".card", gridEl).forEach(refreshCard);
 
     $("#empty").hidden = list.length > 0;
     $("#resultCount").textContent = list.length + " " + plural(list.length, "изделие", "изделия", "изделий");
+  }
+
+  /* ---------- вид коллекции ---------- */
+  // сколько столбцов имеет смысл предлагать на этой ширине экрана
+  function colOptions() {
+    var w = window.innerWidth;
+    return w < 600 ? [1, 2] : w < 1000 ? [2, 3] : [2, 3, 4];
+  }
+  function defaultCols() { return window.innerWidth < 600 ? 2 : 3; }
+  function effectiveCols() {
+    return colOptions().indexOf(state.view.cols) >= 0 ? state.view.cols : defaultCols();
+  }
+
+  function colsIcon(n) {
+    var w = 22, gap = 2, cw = (w - gap * (n - 1)) / n, out = "";
+    for (var i = 0; i < n; i++) {
+      out += '<rect x="' + (i * (cw + gap)).toFixed(2) + '" y="4" width="' + cw.toFixed(2) + '" height="14" rx="1"/>';
+    }
+    return '<svg viewBox="0 0 22 22" width="22" height="22" aria-hidden="true" focusable="false" fill="currentColor">' + out + "</svg>";
+  }
+  var LIST_ICON = '<svg viewBox="0 0 22 22" width="22" height="22" aria-hidden="true" focusable="false" fill="currentColor">' +
+    '<rect x="0" y="3" width="6" height="4" rx="1"/><rect x="8" y="4" width="14" height="2" rx="1"/>' +
+    '<rect x="0" y="9" width="6" height="4" rx="1"/><rect x="8" y="10" width="14" height="2" rx="1"/>' +
+    '<rect x="0" y="15" width="6" height="4" rx="1"/><rect x="8" y="16" width="14" height="2" rx="1"/></svg>';
+
+  function renderView() {
+    var v = state.view, cols = effectiveCols();
+    $("#vCols").innerHTML = colOptions().map(function (n) {
+      var label = n + "\u00a0" + plural(n, "столбец", "столбца", "столбцов");
+      return '<button type="button" class="seg__btn" data-view="' + n + '" aria-pressed="' + (!v.list && cols === n) + '" ' +
+        'aria-label="' + label + '" title="' + label + '">' + colsIcon(n) + "</button>";
+    }).join("") +
+      '<button type="button" class="seg__btn" data-view="list" aria-pressed="' + v.list + '" aria-label="Список" title="Список">' + LIST_ICON + "</button>";
+
+    gridEl.style.setProperty("--cols", v.list ? 1 : cols);
+    gridEl.setAttribute("data-cols", v.list ? "list" : String(cols));
+    gridEl.classList.toggle("grid--list", v.list);
+    gridEl.classList.toggle("grid--lite", !v.details);
+    $("#vDetails").setAttribute("aria-pressed", String(v.details));
+    $("#sort").value = v.sort;
   }
 
   /* ---------- корзина ---------- */
@@ -318,7 +401,7 @@
     overlayEl.classList.remove("is-on");
     cartEl.setAttribute("aria-hidden", "true");
     document.body.classList.remove("no-scroll");
-    if (state.lastFocus && state.lastFocus.focus) state.lastFocus.focus();
+    if (state.lastFocus && state.lastFocus.focus) state.lastFocus.focus({ preventScroll: true });
   }
   function cartIsOpen() { return cartEl.classList.contains("is-open"); }
 
@@ -412,6 +495,31 @@
     }
   });
 
+  $("#vCols").addEventListener("click", function (e) {
+    var b = e.target.closest("[data-view]");
+    if (!b) return;
+    var val = b.getAttribute("data-view");
+    if (val === "list") { state.view.list = true; }
+    else { state.view.list = false; state.view.cols = Number(val); }
+    saveView();
+    renderView();
+  });
+  $("#vDetails").addEventListener("click", function () {
+    state.view.details = !state.view.details;
+    saveView();
+    renderView();
+  });
+  $("#sort").addEventListener("change", function (e) {
+    state.view.sort = e.target.value;
+    saveView();
+    renderGrid();
+  });
+  var resizeTimer;
+  window.addEventListener("resize", function () {
+    clearTimeout(resizeTimer);
+    resizeTimer = setTimeout(renderView, 120);
+  });
+
   /* ---------- старт ---------- */
   var wa = String(DATA.contacts.whatsapp || "").replace(/\D/g, "");
   if (wa) {
@@ -422,17 +530,38 @@
 
   // шапка: прозрачная на первом экране, дальше — розовое стекло с логотипом
   var header = $(".site-header");
+  var toTop = $("#toTop");
   var ticking = false;
   function onScroll() {
     ticking = false;
     header.classList.toggle("is-scrolled", window.scrollY > 40);
+    toTop.classList.toggle("is-on", window.scrollY > 700);
   }
+
+  // прокрутка по якорям (#collection, #about, #top) и кнопка «Наверх»
+  var reduceMotion = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  function scrollToY(y) {
+    window.scrollTo({ top: Math.max(0, y), behavior: reduceMotion ? "auto" : "smooth" });
+  }
+  document.addEventListener("click", function (e) {
+    var a = e.target.closest('a[href^="#"]');
+    if (!a) return;
+    var id = a.getAttribute("href").slice(1);
+    if (!id) return;
+    if (id === "top") { e.preventDefault(); scrollToY(0); return; }
+    var target = document.getElementById(id);
+    if (!target) return;
+    e.preventDefault();
+    scrollToY(target.getBoundingClientRect().top + window.scrollY - (header.offsetHeight - 8));
+  });
+  toTop.addEventListener("click", function () { scrollToY(0); });
   window.addEventListener("scroll", function () {
     if (!ticking) { ticking = true; requestAnimationFrame(onScroll); }
   }, { passive: true });
   onScroll();
 
   renderFilters();
+  renderView();
   renderGrid();
   updateCartBadge(false);
 })();

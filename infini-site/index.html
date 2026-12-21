@@ -4,25 +4,27 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>INFINI — украшения из серебра 925</title>
-  <meta name="claude:search" content="Сайт-витрина ювелирного бренда INFINI на розовом атласном фоне. Каталог серёг и колье из серебра 925 с карточками: цена, наличие, вес, размер и выбор покрытия — серебристый родий или золото. Можно фильтровать коллекцию, собрать корзину и отправить заказ сообщением. Похож на интернет-магазин украшений или lookbook.">
-  <meta name="description" content="INFINI — серьги и колье из серебра 925. Покрытие на выбор: родий или золото. Цены и наличие.">
+  <meta name="claude:search" content="Сайт-витрина ювелирного бренда INFINI на розовом атласном фоне. Каталог серёг и колье из серебра 925 с карточками: цена, наличие, вес, размер и выбор покрытия — серебристый родий или золотой родий. Вид коллекции настраивается: 1–4 столбца или список, сортировка, фильтры. Есть корзина и отправка заказа сообщением. Похож на интернет-магазин украшений или lookbook.">
+  <meta name="description" content="INFINI — серьги и колье из серебра 925. Покрытие на выбор: серебристый или золотой родий. Цены и наличие.">
   <meta name="theme-color" content="#e6b2b8">
+  <link rel="icon" type="image/svg+xml" href="img/favicon.svg">
   <link rel="icon" type="image/png" sizes="32x32" href="img/favicon-32.png">
   <link rel="apple-touch-icon" href="img/favicon-192.png">
   <link rel="stylesheet" href="css/fonts.css">
   <link rel="stylesheet" href="css/style.css">
 </head>
 <body>
+  <span id="top"></span>
   <a class="skip" href="#collection">Перейти к коллекции</a>
 
-  <header class="site-header" id="top">
+  <header class="site-header">
     <div class="site-header__inner">
       <nav class="nav" aria-label="Основное меню">
         <a href="#collection">Коллекция</a>
         <a href="#about">О бренде</a>
       </nav>
       <a class="brand" href="#top" aria-label="INFINI — на главную">
-        <img src="img/logo-mark.png" alt="" width="522" height="314">
+        <img src="img/logo-mark.svg" alt="" width="237" height="143">
         <span>INFINI</span>
       </a>
       <button class="cart-btn" type="button" id="cartOpen" aria-haspopup="dialog" aria-controls="cart">
@@ -41,10 +43,10 @@
       <div class="hero__inner">
         <p class="eyebrow">Jewelry collection</p>
         <h1 class="hero__logo" id="heroTitle">
-          <img src="img/logo.png" alt="INFINI" width="1070" height="561">
+          <img src="img/logo.svg" alt="INFINI" width="515" height="269">
         </h1>
         <p class="hero__tagline">Больше, чем украшение</p>
-        <p class="hero__sub">Серьги и колье из серебра 925<br>с родиевым или золотым покрытием</p>
+        <p class="hero__sub">Серьги и колье из серебра 925<br>в серебристом и золотом родии</p>
         <a class="btn btn--ghost" href="#collection">Смотреть коллекцию</a>
       </div>
       <a class="hero__scroll" href="#about" aria-label="Прокрутить вниз"><span></span></a>
@@ -62,8 +64,8 @@
           </div>
           <div class="about__item">
             <span class="about__no">02</span>
-            <h3>Родий или золото</h3>
-            <p>Серебристое родиевое покрытие или золотое — выбирайте под свой образ.</p>
+            <h3>Два цвета родия</h3>
+            <p>Серебристый или золотой родий — выбирайте цвет под свой образ.</p>
           </div>
           <div class="about__item">
             <span class="about__no">03</span>
@@ -82,16 +84,36 @@
           <h2 id="collTitle">Коллекция</h2>
         </header>
 
-        <div class="filters" role="group" aria-label="Фильтры коллекции">
-          <div class="filters__group">
-            <span class="filters__label" id="fCatLabel">Тип</span>
-            <div class="chips" role="group" aria-labelledby="fCatLabel" id="fCat"></div>
+        <div class="filters" role="group" aria-label="Настройка коллекции">
+          <div class="filters__row">
+            <div class="filters__group">
+              <span class="filters__label" id="fCatLabel">Тип</span>
+              <div class="chips" role="group" aria-labelledby="fCatLabel" id="fCat"></div>
+            </div>
+            <div class="filters__group filters__group--stack">
+              <span class="filters__label" id="fPlLabel">Покрытие</span>
+              <div class="chips" role="group" aria-labelledby="fPlLabel" id="fPlating"></div>
+            </div>
           </div>
-          <div class="filters__group">
-            <span class="filters__label" id="fPlLabel">Покрытие</span>
-            <div class="chips" role="group" aria-labelledby="fPlLabel" id="fPlating"></div>
+          <div class="filters__row filters__row--tools">
+            <div class="filters__group">
+              <span class="filters__label" id="vLabel">Вид</span>
+              <div class="seg" role="group" aria-labelledby="vLabel" id="vCols"></div>
+            </div>
+            <div class="filters__group">
+              <button type="button" class="chip" id="vDetails" aria-pressed="true">Подробности</button>
+            </div>
+            <div class="filters__group">
+              <label class="filters__label" for="sort">Порядок</label>
+              <select class="select" id="sort" aria-label="Порядок">
+                <option value="default">По порядку</option>
+                <option value="price-asc">Сначала дешевле</option>
+                <option value="price-desc">Сначала дороже</option>
+                <option value="stock">Сначала в наличии</option>
+              </select>
+            </div>
+            <p class="filters__count" id="resultCount" aria-live="polite"></p>
           </div>
-          <p class="filters__count" id="resultCount" aria-live="polite"></p>
         </div>
 
         <div class="grid" id="grid"></div>
@@ -104,9 +126,9 @@
 
   <footer class="site-footer">
     <div class="wrap site-footer__inner">
-      <img class="site-footer__mark" src="img/logo-mark.png" alt="" width="522" height="314">
+      <img class="site-footer__mark" src="img/logo-mark.svg" alt="" width="237" height="143">
       <p class="site-footer__tag">Больше, чем украшение</p>
-      <p class="site-footer__meta">Серебро 925 · Родий · Золото</p>
+      <p class="site-footer__meta">Серебро 925 · Серебристый родий · Золотой родий</p>
       <p class="site-footer__links">
         <a href="#collection">Коллекция</a>
         <a href="#top">Наверх</a>
@@ -133,6 +155,10 @@
       <button class="btn btn--line btn--block" type="button" id="copyOrder">Скопировать заказ</button>
     </footer>
   </aside>
+
+  <button type="button" class="to-top" id="toTop" aria-label="Наверх">
+    <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" focusable="false"><path d="M12 19V6M6 11l6-6 6 6" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+  </button>
 
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
 

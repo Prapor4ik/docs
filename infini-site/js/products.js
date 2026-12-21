@@ -15,8 +15,8 @@ window.INFINI = {
   contacts: { whatsapp: "" },
 
   platings: {
-    rhodium: { label: "Родий", note: "серебристое покрытие" },
-    gold: { label: "Золото", note: "золотое покрытие" }
+    rhodium: { label: "Серебристый родий", note: "родиевое покрытие серебристого цвета" },
+    gold: { label: "Золотой родий", note: "родиевое покрытие золотого цвета" }
   },
 
   categories: { earrings: "Серьги", necklaces: "Колье" },
@@ -35,7 +35,7 @@ window.INFINI = {
    *                (необязательно; если нет — показывается общее фото с подписью «На фото — …»)
    *  price         цена по покрытиям
    *  stock         сколько штук в наличии по покрытиям (0 = под заказ)
-   *  labels        свои названия покрытий (необязательно)
+   *  labels        свои названия покрытий, например { gold: "Золотой родий 14K" } (необязательно)
    */
   products: [
     {
@@ -99,7 +99,6 @@ window.INFINI = {
       name: "Круг", tagline: "У круга нет ни начала, ни конца.",
       weight: 2.2, size: "ширина 12,4 мм, толщина 4,5 мм",
       image: "img/products/p09.jpg", photoPlating: "gold",
-      labels: { gold: "Золото 14K" },
       price: { rhodium: 9000, gold: 9000 }, stock: { rhodium: 3, gold: 3 }
     },
     {
