@@ -57,12 +57,12 @@ def fmt3(n):
     return s[1:] if s.startswith('0.') else (s or '0')
 
 
-def path_data(plist, prec=0, ox=0.0, oy=0.0):
+def path_data(plist, prec=0, ox=0.0, oy=0.0, div=1.0):
     """potrace-кривые -> компактный путь SVG (относительные координаты, без накопления ошибки)."""
     mul = 10 ** prec
 
     def Q(p):
-        return (int(round((p.x - ox) * mul)), int(round((p.y - oy) * mul)))
+        return (int(round((p.x / div - ox) * mul)), int(round((p.y / div - oy) * mul)))
 
     def num(v):
         return fmt(v / mul) if prec else str(v)
@@ -117,6 +117,80 @@ def hexcol(bgr):
     return '#%02x%02x%02x' % (max(0, min(255, r)), max(0, min(255, g)), max(0, min(255, b)))
 
 
+
+def smooth_closed(pts, sigma):
+    """Гауссово сглаживание замкнутой ломаной (sigma — в отсчётах)."""
+    n = len(pts)
+    if sigma < 0.5 or n < 8:
+        return pts
+    k = int(min(3 * sigma, n // 2 - 1))
+    x = np.arange(-k, k + 1)
+    w = np.exp(-x ** 2 / (2 * sigma ** 2)); w /= w.sum()
+    ext = np.concatenate([pts[-k:], pts, pts[:k]])
+    return np.stack([np.convolve(ext[:, i], w, mode='valid') for i in range(2)], 1)
+
+
+def subpixel_contours(alpha, level, up):
+    """Изолиния alpha == level с долей пикселя: бикубическое увеличение + findContours.
+    Возвращает список замкнутых ломаных в координатах входной картинки (угол пикселя = целое число)."""
+    big = cv2.resize(alpha.astype(np.float32), None, fx=up, fy=up, interpolation=cv2.INTER_CUBIC)
+    m = (big > level).astype(np.uint8)
+    cs, _ = cv2.findContours(m, cv2.RETR_CCOMP, cv2.CHAIN_APPROX_NONE)
+    out = []
+    for c in cs:
+        if len(c) < 24:
+            continue
+        out.append((c[:, 0, :].astype(np.float64) + 0.5) / up)
+    return out
+
+
+def adaptive_smooth(poly, weight_map, sig_small, sig_big, corner_deg, corner_win):
+    """Гладкость по толщине формы (широкие — сильнее) и по углам (острые кончики не сглаживаем)."""
+    n = len(poly)
+    small = smooth_closed(poly, sig_small)
+    big = smooth_closed(poly, sig_big)
+    xi = np.clip(np.round(small[:, 0]).astype(int), 0, weight_map.shape[1] - 1)
+    yi = np.clip(np.round(small[:, 1]).astype(int), 0, weight_map.shape[0] - 1)
+    w = weight_map[yi, xi]
+    # поворот контура на окне ±corner_win отсчётов: большой угол = угол/кончик
+    k = max(int(corner_win), 2)
+    prev, nxt = np.roll(small, k, axis=0), np.roll(small, -k, axis=0)
+    v1, v2 = small - prev, nxt - small
+    cosang = (v1 * v2).sum(1) / (np.linalg.norm(v1, axis=1) * np.linalg.norm(v2, axis=1) + 1e-9)
+    turn = np.degrees(np.arccos(np.clip(cosang, -1, 1)))
+    wc = np.clip((turn - corner_deg) / 30.0, 0, 1)
+    wc = np.maximum.reduce([np.roll(wc, i) for i in range(-k, k + 1, max(k // 2, 1))])   # расширить зону угла
+    wf = (w * (1 - wc))[:, None]
+    return wf * big + (1 - wf) * small
+
+
+def fill_polys(polys, shape, scale):
+    """Чётно-нечётная заливка ломаных (дырки) в растр масштаба scale; координаты — в px входа."""
+    h, w = shape
+    acc = np.zeros((int(h * scale), int(w * scale)), np.uint8)
+    for p in polys:
+        one = np.zeros_like(acc)
+        pts = np.round(p * scale * 16).astype(np.int32)
+        cv2.fillPoly(one, [pts.reshape(-1, 1, 2)], 1, lineType=cv2.LINE_8, shift=4)
+        acc ^= one
+    return acc
+
+
+def validate_svg(svg):
+    """Самопроверка: корректный XML, уникальные id, все ссылки (url(#..), href="#..") разрешаются.
+    Дубли id раньше молча отключали размытие тени."""
+    import collections
+    import re
+    import xml.dom.minidom
+    xml.dom.minidom.parseString(svg)
+    ids = re.findall(r' id="([^"]+)"', svg)
+    dup = [k for k, v in collections.Counter(ids).items() if v > 1]
+    refs = set(re.findall(r'url\(#([^)]+)\)', svg)) | set(re.findall(r'href="#([^"]+)"', svg))
+    missing = sorted(refs - set(ids))
+    if dup or missing:
+        raise SystemExit('Ошибка в собранном SVG: повторяющиеся id %s, ссылки в никуда %s' % (dup, missing))
+
+
 # ----------------------------------------------------------------------------- main
 def convert(img, a):
     h, w = img.shape[:2]
@@ -136,14 +210,37 @@ def convert(img, a):
     t = np.clip((soft - 0.42) / 0.22, 0, 1)
     ab = t * t * (3 - 2 * t)
     body0 = clean_binary(ab > 0.5, min_blob=int(230 * s * s), min_hole=int(28 * s * s), smooth=0)
-    # Адаптивное сглаживание контура: чем толще форма, тем сильнее сглаживаем её кромку.
-    # Широкая лента монограммы становится гладкой, а тонкие засечки и волоски не размываются.
+
+    # --- «альфа» по соотношению яркости к фону и к ядру формы: граница ровно на половине перехода ---
+    Ls0 = cv2.GaussianBlur(L, (0, 0), a.alpha_blur * s)
+    core0 = cv2.erode(body0, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (int(2 * a.fg_erode * s) | 1, int(2 * a.fg_erode * s) | 1)))
+    wc0 = core0.astype(np.float32)
+    F0 = cv2.GaussianBlur(Ls0 * wc0, (0, 0), 2.5 * s) / np.maximum(cv2.GaussianBlur(wc0, (0, 0), 2.5 * s), 1e-4)
+    okF = cv2.GaussianBlur(wc0, (0, 0), 2.5 * s) > 0.02
+    F0 = np.where(okF, F0, np.median(Ls0[core0 > 0]) if core0.sum() else 235.0)
+    alpha_m = np.clip((Ls0 - bL) / np.maximum(F0 - bL, 25.0), 0, 1.3)
+    keep2 = cv2.dilate(body0, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (int(7 * s) | 1, int(7 * s) | 1)))
+    alpha_m = alpha_m * cv2.GaussianBlur(keep2.astype(np.float32), (0, 0), 1.0 * s)
+    # тёмные серебристые участки (бесцветные, но темнее фона) подмешиваем по цвету
+    alpha_m = np.maximum(alpha_m, m_hue * keep2)
+
+    # --- толщина формы -> сила сглаживания контура ---
     dt = cv2.distanceTransform(body0, cv2.DIST_L2, 5)
-    T = cv2.dilate(dt, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (int(3 * s) | 1, int(3 * s) | 1)))
-    wgt = np.clip((T - 2.0 * s) / (3.0 * s), 0, 1)
-    m_small = cv2.GaussianBlur(body0.astype(np.float32), (0, 0), a.edge_smooth * s)
-    m_big = cv2.GaussianBlur(body0.astype(np.float32), (0, 0), a.edge_smooth_thick * s)
-    body = clean_binary(((wgt * m_big + (1 - wgt) * m_small) > 0.5), min_blob=int(230 * s * s), min_hole=int(28 * s * s), smooth=0)
+    Tm = cv2.dilate(dt, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (int(3 * s) | 1, int(3 * s) | 1)))
+    wgt = np.clip((Tm - 2.0 * s) / (3.0 * s), 0, 1)
+
+    UP = a.contour_up
+    raw = subpixel_contours(alpha_m, a.edge_level, UP)           # координаты в px входа
+    sig_small, sig_big = a.edge_smooth * s * UP, a.edge_smooth_thick * s * UP
+    polys = []
+    for p in raw:
+        q = adaptive_smooth(p, wgt, sig_small, sig_big, a.corner_deg, a.corner_win * s * UP)
+        polys.append(q)
+    RS = a.raster_scale
+    sil_raster = fill_polys(polys, (h, w), RS)                   # растр контура в масштабе RS
+    sil_raster = clean_binary(sil_raster, min_blob=int(230 * s * s * RS * RS), min_hole=int(28 * s * s * RS * RS), smooth=0)
+    body = cv2.resize(sil_raster.astype(np.float32), (w, h), interpolation=cv2.INTER_AREA) > 0.5
+    body = body.astype(np.uint8)
 
     ys, xs = np.where(body > 0)
     if len(xs) == 0:
@@ -153,17 +250,20 @@ def convert(img, a):
     x1, y1 = min(xs.max() + pad, w), min(ys.max() + pad, h)
 
     # ---- 2. тональные зоны внутри маски
+    # Яркость берём только из «ядра» формы (отступив от кромки): на самой кромке пиксели смешаны с фоном,
+    # и если их учесть, по краю появляется ложная тёмная полоса. Кромку рисует сам вектор.
     den = cv2.bilateralFilter(img.astype(np.float32), d=0, sigmaColor=14, sigmaSpace=2.5 * s / 3)
-    Lb = cv2.GaussianBlur(lum(den), (0, 0), a.shade_smooth * s)
-    # продлеваем яркость за границу контура: слои уходят под обрезку, и размытие не «съедает» кромку
-    wb = body.astype(np.float32)
-    num = cv2.GaussianBlur(Lb * wb, (0, 0), 3.0 * s)
-    den_w = cv2.GaussianBlur(wb, (0, 0), 3.0 * s)
-    Lext = np.where(body > 0, Lb, num / np.maximum(den_w, 1e-3))
+    Ls = cv2.GaussianBlur(lum(den), (0, 0), a.shade_smooth * s)
+    fg = cv2.erode(body, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (int(2 * a.fg_erode * s) | 1, int(2 * a.fg_erode * s) | 1)))
+    wf = fg.astype(np.float32)
+    num = cv2.GaussianBlur(Ls * wf, (0, 0), 2.0 * s)
+    dnm = cv2.GaussianBlur(wf, (0, 0), 2.0 * s)
+    bled = num / np.maximum(dnm, 1e-3)
+    Lext = np.where(fg > 0, Ls, np.where(dnm > 0.04, bled, Ls))        # тонкие волоски без ядра остаются как есть
     ext = cv2.dilate(body, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (int(9 * s) | 1, int(9 * s) | 1)))
-    inner = cv2.erode(body, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (int(2 * s) | 1, int(2 * s) | 1)))
-    vals = Lb[inner > 0]
-    lo, hi = np.percentile(vals, [2, 99.5])
+    inner = fg if fg.sum() > 200 else body
+    vals = Lext[body > 0]
+    lo, hi = np.percentile(vals, [1, 99.7])
     if a.spacing == 'uniform':
         qs = np.linspace(lo, hi, a.levels + 2)[1:-1]
     elif a.spacing == 'quantile':
@@ -178,63 +278,85 @@ def convert(img, a):
         if q - ths[-1] >= a.min_step: ths.append(q)
 
     layers = []                                    # (цвет, путь)
-    # подложка — цвет самой тёмной ЗОНЫ внутри логотипа (не самых краевых пикселей: в них примесь фона)
-    first = (Lb >= ths[0]) & (Lb < (ths[1] if len(ths) > 1 else 1e9)) & (inner > 0)
+    first = (Lext >= ths[0]) & (Lext < (ths[1] if len(ths) > 1 else 1e9)) & (inner > 0)
     base_col = den[first].mean(axis=0) if first.sum() > 50 else den[inner > 0].mean(axis=0)
     for i, th in enumerate(ths):
-        hi = ths[i + 1] if i + 1 < len(ths) else 1e9
-        band = (Lb >= th) & (Lb < hi) & (inner > 0)
+        hi_t = ths[i + 1] if i + 1 < len(ths) else 1e9
+        band = (Lext >= th) & (Lext < hi_t) & (inner > 0)
         col = den[band].mean(axis=0) if band.sum() > 30 else base_col
         reg = clean_binary(((Lext >= th) & (ext > 0)), min_blob=int(a.min_area * s * s),
                            min_hole=int(a.min_area * s * s), smooth=a.layer_smooth * s)
         if reg.sum() < 50: continue
         layers.append((col, trace(reg, turd=int(a.min_area * s * s), alpha=a.alpha, opt=a.layer_opt)))
 
-    sil = trace(body, turd=int(10 * s * s), alpha=a.alpha, opt=a.opt)
+    sil = trace(sil_raster, turd=int(10 * s * s * RS * RS), alpha=a.alpha, opt=a.opt * RS)
 
-    # ---- 3. тень (под логотипом)
+    # ---- 3. тень (под логотипом): цвет и прозрачность слоёв калибруются по реальному затемнению
     dark = np.clip((bL - L) / np.maximum(bL, 1), 0, 1)
     dark = cv2.GaussianBlur(dark, (0, 0), a.shadow_smooth * s)
-    dist = cv2.distanceTransform((body == 0).astype(np.uint8), cv2.DIST_L2, 5)
+    outside = (body == 0)
+    dist = cv2.distanceTransform(outside.astype(np.uint8), cv2.DIST_L2, 5)
     near = dist < a.shadow_reach * s
-    under = cv2.dilate(body, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (int(2 * s) | 1, int(2 * s) | 1)))   # лишь ~1 px: закрыть зазор у края
-    shadows = []
-    for lvl in a.shadow_levels:
-        reg = ((dark >= lvl) & near).astype(np.uint8) | under
-        reg = clean_binary(reg, min_blob=int(60 * s * s), min_hole=int(60 * s * s), smooth=1.1 * s)
-        if reg.sum() > 100:
-            shadows.append(trace(reg, turd=int(40 * s * s), alpha=1.3, opt=a.shadow_opt))
-    shadow_col = np.array(a.shadow_color, np.float32)[::-1]
+    D = np.where(outside & near, dark, 0.0)
+    under = cv2.erode(body, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (int(3 * s) | 1, int(3 * s) | 1)))
+    a_ref = 0.5
+    ref = D >= a.shadow_ref
+    if ref.sum() > 300:
+        Tm, Bm, Dm = img[ref].mean(axis=0), bg[ref].mean(axis=0), float(D[ref].mean())
+        shadow_col = np.clip((Tm - (1 - a_ref) * Bm) / a_ref, 0, 255)
+    else:
+        shadow_col, Dm = np.array(a.shadow_color, np.float32)[::-1], max(a.shadow_ref, 0.1)
+    lv = list(a.shadow_levels)
+    shadows = []                                   # (прозрачность слоя, путь)
+    A_prev = 0.0
+    for k, l in enumerate(lv):
+        l_next = lv[k + 1] if k + 1 < len(lv) else 9.0
+        sel = (D >= l) & (D < l_next)
+        if sel.sum() < 150: continue
+        A_k = min(0.92, a_ref * float(D[sel].mean()) / Dm * a.shadow_strength)
+        o_k = 1 - (1 - A_k) / (1 - A_prev)
+        if o_k < 0.008: continue
+        reg = (D >= l).astype(np.uint8) | under
+        reg = clean_binary(reg, min_blob=int(40 * s * s), min_hole=int(40 * s * s), smooth=a.shadow_region_smooth * s)
+        if reg.sum() < 100: continue
+        shadows.append((o_k, trace(reg, turd=int(30 * s * s), alpha=1.3, opt=a.shadow_opt)))
+        A_prev = A_k
 
     # ---- 4. сборка SVG
     W, H = x1 - x0, y1 - y0
     prec = a.precision
     P = lambda pl: path_data(pl, prec, x0, y0)
+    Psil = lambda pl: path_data(pl, a.sil_precision, x0, y0, RS)
     blur_body = a.shade_blur * s
     blur_sh = a.shadow_blur * s
     o = []
-    o.append('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 %d %d" width="%d" height="%d" role="img" aria-labelledby="t">'
-             % (W, H, W / s, H / s))
+    o.append('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 %d %d" width="%d" height="%d" data-origin="%d %d" role="img" aria-labelledby="t">'
+             % (W, H, W / s, H / s, x0, y0))
     o.append('<title id="t">%s</title>' % a.title)
     o.append('<defs>')
-    o.append('<path id="s" d="%s"/>' % P(sil))
-    o.append('<clipPath id="c"><use href="#s"/></clipPath>')
-    o.append('<filter id="b" x="-3%%" y="-3%%" width="106%%" height="106%%" color-interpolation-filters="sRGB"><feGaussianBlur stdDeviation="%s"/></filter>' % fmt(blur_body))
-    o.append('<filter id="s" x="-8%%" y="-8%%" width="116%%" height="116%%" color-interpolation-filters="sRGB"><feGaussianBlur stdDeviation="%s"/></filter>' % fmt(blur_sh))
+    o.append('<path id="sil" d="%s"/>' % Psil(sil))
+    o.append('<clipPath id="clip"><use href="#sil"/></clipPath>')
+    o.append('<filter id="f-body" x="-3%%" y="-3%%" width="106%%" height="106%%" color-interpolation-filters="sRGB"><feGaussianBlur stdDeviation="%s"/></filter>' % fmt(blur_body))
+    o.append('<filter id="f-shadow" x="-8%%" y="-8%%" width="116%%" height="116%%" color-interpolation-filters="sRGB"><feGaussianBlur stdDeviation="%s"/></filter>' % fmt(blur_sh))
+    if a.soften > 0:
+        o.append('<filter id="f-soft" x="-2%%" y="-2%%" width="104%%" height="104%%" color-interpolation-filters="sRGB"><feGaussianBlur stdDeviation="%s"/></filter>' % fmt(a.soften))
     o.append('</defs>')
     if shadows:
-        o.append('<g filter="url(#s)" fill="%s" fill-opacity="%s" transform="translate(%s %s)">' %
-                 (hexcol(shadow_col), fmt3(a.shadow_opacity), fmt(a.shadow_dx * s), fmt(a.shadow_dy * s)))
-        for pl in shadows:
-            o.append('<path d="%s"/>' % P(pl))
+        o.append('<g filter="url(#f-shadow)" fill="%s" transform="translate(%s %s)">' %
+                 (hexcol(shadow_col), fmt(a.shadow_dx * s), fmt(a.shadow_dy * s)))
+        for op, pl in shadows:
+            o.append('<path fill-opacity="%s" d="%s"/>' % (fmt3(op), P(pl)))
         o.append('</g>')
-    o.append('<use href="#s" fill="%s"/>' % hexcol(base_col))
-    o.append('<g clip-path="url(#c)"><g filter="url(#b)">')
+    o.append('<g filter="url(#f-soft)">' if a.soften > 0 else '<g>')
+    o.append('<use href="#sil" fill="%s"/>' % hexcol(base_col))
+    o.append('<g clip-path="url(#clip)"><g filter="url(#f-body)">')
     for col, pl in layers:
         o.append('<path fill="%s" d="%s"/>' % (hexcol(col), P(pl)))
     o.append('</g></g>')
+    o.append('</g>')
     o.append('</svg>')
     svg = '\n'.join(o) + '\n'
+    validate_svg(svg)
     info = dict(size=(W, H), origin=(int(x0), int(y0)), layers=len(layers), shadows=len(shadows), bytes=len(svg.encode()))
     return svg, info
 
@@ -244,27 +366,39 @@ def main():
     ap.add_argument('input'); ap.add_argument('output')
     ap.add_argument('--scale', type=float, default=3.0, help='во сколько раз вход увеличен относительно оригинала (для масштаба фильтров)')
     ap.add_argument('--levels', type=int, default=14, help='число тональных зон (больше = точнее объём, тяжелее файл)')
-    ap.add_argument('--min-step', type=float, default=1.0, help='минимальный шаг яркости между зонами')
-    ap.add_argument('--spacing', choices=['mix', 'uniform', 'quantile'], default='mix', help='как расставлять пороги яркости')
-    ap.add_argument('--shade-smooth', type=float, default=0.6, help='сглаживание яркости перед делением на зоны (px оригинала)')
-    ap.add_argument('--layer-smooth', type=float, default=0.7, help='сглаживание границ зон (px оригинала)')
-    ap.add_argument('--shade-blur', type=float, default=1.5, help='размытие между зонами, px оригинала')
+    ap.add_argument('--min-step', type=float, default=0.8, help='минимальный шаг яркости между зонами')
+    ap.add_argument('--spacing', choices=['mix', 'uniform', 'quantile'], default='uniform', help='как расставлять пороги яркости')
+    ap.add_argument('--shade-smooth', type=float, default=0.4, help='сглаживание яркости перед делением на зоны (px оригинала)')
+    ap.add_argument('--layer-smooth', type=float, default=0.5, help='сглаживание границ зон (px оригинала)')
+    ap.add_argument('--shade-blur', type=float, default=0.7, help='размытие между зонами, px оригинала')
     ap.add_argument('--min-area', type=float, default=6, help='минимальная площадь пятна зоны, px оригинала^2')
     ap.add_argument('--alpha', type=float, default=1.25, help='potrace alphamax: больше = круглее углы')
     ap.add_argument('--opt', type=float, default=0.9, help='potrace opttolerance для контура: больше = меньше узлов')
-    ap.add_argument('--layer-opt', type=float, default=2.0, help='то же для тональных зон (они размыты — можно грубее)')
+    ap.add_argument('--layer-opt', type=float, default=4.0, help='то же для тональных зон (они размыты — можно грубее)')
     ap.add_argument('--precision', type=int, default=0, help='знаков после запятой в координатах (0 = целые)')
-    ap.add_argument('--edge-smooth-thick', type=float, default=2.2, help='сглаживание кромки у ШИРОКИХ форм, px оригинала')
-    ap.add_argument('--edge-smooth', type=float, default=0.45, help='сглаживание контура, px оригинала (больше = глаже, но тонкие засечки теряют остроту)')
+    ap.add_argument('--edge-smooth-thick', type=float, default=4.5, help='сглаживание кромки у ШИРОКИХ форм, px оригинала')
+    ap.add_argument('--edge-smooth', type=float, default=1.2, help='сглаживание контура, px оригинала (больше = глаже, но тонкие засечки теряют остроту)')
+    ap.add_argument('--edge-level', type=float, default=0.5, help='на какой доле перехода к фону проводить границу (0.5 = середина)')
+    ap.add_argument('--alpha-blur', type=float, default=0.3, help='лёгкое размытие перед поиском границы, px оригинала')
+    ap.add_argument('--contour-up', type=int, default=3, help='во сколько раз увеличивать карту для точной (субпиксельной) границы')
+    ap.add_argument('--raster-scale', type=int, default=2, help='масштаб растра контура перед обводкой potrace')
+    ap.add_argument('--corner-deg', type=float, default=45.0, help='углы острее этого не сглаживаются (кончики, засечки)')
+    ap.add_argument('--corner-win', type=float, default=2.0, help='окно поиска углов вдоль контура, px оригинала')
+    ap.add_argument('--sil-precision', type=int, default=1, help='знаков после запятой в координатах контура')
     ap.add_argument('--lum-min', type=float, default=9.0, help='насколько ярче фона должен быть пиксель логотипа')
     ap.add_argument('--lum-soft', type=float, default=20.0)
-    ap.add_argument('--shadow-levels', type=float, nargs='*', default=[0.06, 0.11, 0.17])
-    ap.add_argument('--shadow-smooth', type=float, default=0.8)
+    ap.add_argument('--soften', type=float, default=1.0, help='лёгкое смягчение кромки, px входа (0 = совсем чёткая); ~1 похоже на фотографию')
+    ap.add_argument('--fg-erode', type=float, default=1.3, help='отступ от кромки, откуда берётся яркость тела, px оригинала')
+    ap.add_argument('--shadow-levels', type=float, nargs='*', default=[0.03, 0.07, 0.12, 0.17], help='пороги затемнения для слоёв тени')
+    ap.add_argument('--shadow-ref', type=float, default=0.10, help='затемнение, по которому калибруется цвет тени')
+    ap.add_argument('--shadow-strength', type=float, default=1.0, help='множитель силы тени')
+    ap.add_argument('--shadow-region-smooth', type=float, default=1.0, help='сглаживание областей тени, px оригинала')
+    ap.add_argument('--shadow-smooth', type=float, default=0.5)
     ap.add_argument('--shadow-reach', type=float, default=9)
-    ap.add_argument('--shadow-blur', type=float, default=1.1)
+    ap.add_argument('--shadow-blur', type=float, default=1.0, help='размытие тени, px оригинала')
     ap.add_argument('--shadow-opacity', type=float, default=0.085, help='прозрачность одного слоя тени (слоёв несколько)')
     ap.add_argument('--shadow-color', type=int, nargs=3, default=[128, 62, 84], metavar=('R', 'G', 'B'))
-    ap.add_argument('--shadow-opt', type=float, default=2.5, help='упрощение контуров тени (она размыта, можно грубо)')
+    ap.add_argument('--shadow-opt', type=float, default=5.0, help='упрощение контуров тени (она размыта, можно грубо)')
     ap.add_argument('--shadow-dx', type=float, default=0.0)
     ap.add_argument('--shadow-dy', type=float, default=0.0)
     ap.add_argument('--crop', type=int, nargs=4, metavar=('X0', 'Y0', 'X1', 'Y1'), help='взять только область входной картинки (например, одну монограмму)')
