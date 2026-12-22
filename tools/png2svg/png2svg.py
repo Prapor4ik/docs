@@ -33,7 +33,9 @@ def lum(a):
 
 
 def chroma_ratio(a):
-    return np.clip(a[..., 2] - (a[..., 1] + a[..., 0]) / 2, 0, 255) / np.maximum(lum(a), 20)
+    """Насыщенность относительно яркости (размах каналов / яркость): 0 — серый, больше — цветной. Любой оттенок."""
+    mx, mn = a.max(axis=2), a.min(axis=2)
+    return (mx - mn) / np.maximum(lum(a), 20)
 
 
 def estimate_background(img, size=700, kernel=61, blur=15):
@@ -176,6 +178,22 @@ def fill_polys(polys, shape, scale):
     return acc
 
 
+def kmeans1d(values, k, iters=40):
+    """Оптимальные k уровней для набора чисел (k-means в 1D); возвращает отсортированные центры.
+    Детерминирован: начальные центры — квантили, выборка — каждое n-е значение."""
+    v = np.asarray(values, np.float64).ravel()
+    if len(v) > 60000:
+        v = v[:: len(v) // 60000 + 1]
+    c = np.quantile(v, (np.arange(k) + 0.5) / k)
+    for _ in range(iters):
+        idx = np.abs(v[:, None] - c[None, :]).argmin(1)
+        for j in range(k):
+            if (idx == j).any():
+                c[j] = v[idx == j].mean()
+        c = np.sort(c)
+    return c
+
+
 def validate_svg(svg):
     """Самопроверка: корректный XML, уникальные id, все ссылки (url(#..), href="#..") разрешаются.
     Дубли id раньше молча отключали размытие тени."""
@@ -200,9 +218,12 @@ def convert(img, a):
     # ---- 1. маска тела
     L, bL = lum(img), lum(bg)
     c = L - bL
-    silver = np.clip(1 - chroma_ratio(img) / np.maximum(chroma_ratio(bg), 0.05), 0, 1)
+    bg_chroma = chroma_ratio(bg)
+    silver = np.clip(1 - chroma_ratio(img) / np.maximum(bg_chroma, 0.05), 0, 1)
+    # «бесцветное» отличает серебро от фона только на цветном фоне; на сером/белом фоне признак выключается
+    hue_w = np.clip((bg_chroma - 0.07) / 0.08, 0, 1)
     m_lum = np.clip((c - a.lum_min) / a.lum_soft, 0, 1)
-    m_hue = np.clip((silver - 0.50) / 0.30, 0, 1) * np.clip((c + 45) / 35, 0, 1)
+    m_hue = np.clip((silver - 0.50) / 0.30, 0, 1) * np.clip((c + 45) / 35, 0, 1) * hue_w
     soft = cv2.GaussianBlur(np.maximum(m_lum, m_hue), (0, 0), 0.3 * s)
     core = clean_binary(soft > 0.5, min_blob=int(230 * s * s), min_hole=int(28 * s * s), smooth=0)
     keep = cv2.dilate(core, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (int(3 * s) | 1, int(3 * s) | 1)))
@@ -264,7 +285,10 @@ def convert(img, a):
     inner = fg if fg.sum() > 200 else body
     vals = Lext[body > 0]
     lo, hi = np.percentile(vals, [1, 99.7])
-    if a.spacing == 'uniform':
+    if a.spacing == 'kmeans':                       # пороги между оптимальными уровнями яркости
+        cen = kmeans1d(Lext[inner > 0] if (inner > 0).sum() > 500 else vals, a.levels)
+        qs = np.concatenate([[lo], (cen[:-1] + cen[1:]) / 2])
+    elif a.spacing == 'uniform':
         qs = np.linspace(lo, hi, a.levels + 2)[1:-1]
     elif a.spacing == 'quantile':
         qs = np.percentile(vals, np.linspace(100.0 / (a.levels + 1), 100.0 * a.levels / (a.levels + 1), a.levels))
@@ -306,9 +330,19 @@ def convert(img, a):
         shadow_col = np.clip((Tm - (1 - a_ref) * Bm) / a_ref, 0, 255)
     else:
         shadow_col, Dm = np.array(a.shadow_color, np.float32)[::-1], max(a.shadow_ref, 0.1)
-    lv = list(a.shadow_levels)
-    shadows = []                                   # (прозрачность слоя, путь)
+    if a.shadow_levels is None:                     # авто: оптимальные ступени по самой карте затемнения
+        dv = D[(D > 0.02) & near]
+        if len(dv) > 400:
+            g = a.shadow_tail                        # g > 1: больше ступеней на тёмном конце (контактная тень)
+            cen = kmeans1d(dv ** g, a.shadow_count) ** (1.0 / g)
+            lv = [0.02] + list((cen[:-1] + cen[1:]) / 2)
+        else:
+            lv = []
+    else:
+        lv = list(a.shadow_levels)
+    shadows = []                                   # (цвет слоя, прозрачность слоя, путь)
     A_prev = 0.0
+    prev_layers = []                               # (прозрачность, цвет) уже принятых слоёв
     for k, l in enumerate(lv):
         l_next = lv[k + 1] if k + 1 < len(lv) else 9.0
         sel = (D >= l) & (D < l_next)
@@ -316,10 +350,17 @@ def convert(img, a):
         A_k = min(0.92, a_ref * float(D[sel].mean()) / Dm * a.shadow_strength)
         o_k = 1 - (1 - A_k) / (1 - A_prev)
         if o_k < 0.008: continue
+        # цвет слоя: чтобы после наложения всех предыдущих слоёв средний цвет полосы совпал с оригиналом
+        Tb, Bb = img[sel].mean(axis=0), bg[sel].mean(axis=0)
+        cur = Bb.copy()
+        for (po, pc) in prev_layers:
+            cur = cur * (1 - po) + pc * po
+        col_k = np.clip((Tb - cur * (1 - o_k)) / o_k, 0, 255) if a.shadow_fit_colors else shadow_col
         reg = (D >= l).astype(np.uint8) | under
         reg = clean_binary(reg, min_blob=int(40 * s * s), min_hole=int(40 * s * s), smooth=a.shadow_region_smooth * s)
         if reg.sum() < 100: continue
-        shadows.append((o_k, trace(reg, turd=int(30 * s * s), alpha=1.3, opt=a.shadow_opt)))
+        shadows.append((col_k, o_k, trace(reg, turd=int(30 * s * s), alpha=1.3, opt=a.shadow_opt)))
+        prev_layers.append((o_k, col_k))
         A_prev = A_k
 
     # ---- 4. сборка SVG
@@ -342,10 +383,9 @@ def convert(img, a):
         o.append('<filter id="f-soft" x="-2%%" y="-2%%" width="104%%" height="104%%" color-interpolation-filters="sRGB"><feGaussianBlur stdDeviation="%s"/></filter>' % fmt(a.soften))
     o.append('</defs>')
     if shadows:
-        o.append('<g filter="url(#f-shadow)" fill="%s" transform="translate(%s %s)">' %
-                 (hexcol(shadow_col), fmt(a.shadow_dx * s), fmt(a.shadow_dy * s)))
-        for op, pl in shadows:
-            o.append('<path fill-opacity="%s" d="%s"/>' % (fmt3(op), P(pl)))
+        o.append('<g filter="url(#f-shadow)" transform="translate(%s %s)">' % (fmt(a.shadow_dx * s), fmt(a.shadow_dy * s)))
+        for col, op, pl in shadows:
+            o.append('<path fill="%s" fill-opacity="%s" d="%s"/>' % (hexcol(col[::1]), fmt3(op), P(pl)))
         o.append('</g>')
     o.append('<g filter="url(#f-soft)">' if a.soften > 0 else '<g>')
     o.append('<use href="#sil" fill="%s"/>' % hexcol(base_col))
@@ -367,7 +407,7 @@ def main():
     ap.add_argument('--scale', type=float, default=3.0, help='во сколько раз вход увеличен относительно оригинала (для масштаба фильтров)')
     ap.add_argument('--levels', type=int, default=14, help='число тональных зон (больше = точнее объём, тяжелее файл)')
     ap.add_argument('--min-step', type=float, default=0.8, help='минимальный шаг яркости между зонами')
-    ap.add_argument('--spacing', choices=['mix', 'uniform', 'quantile'], default='uniform', help='как расставлять пороги яркости')
+    ap.add_argument('--spacing', choices=['mix', 'uniform', 'quantile', 'kmeans'], default='uniform', help='как расставлять пороги яркости тела (uniform — ровно, чисто; kmeans — оптимальнее по цифрам, но на белом даёт пятнистость)')
     ap.add_argument('--shade-smooth', type=float, default=0.4, help='сглаживание яркости перед делением на зоны (px оригинала)')
     ap.add_argument('--layer-smooth', type=float, default=0.5, help='сглаживание границ зон (px оригинала)')
     ap.add_argument('--shade-blur', type=float, default=0.7, help='размытие между зонами, px оригинала')
@@ -378,7 +418,7 @@ def main():
     ap.add_argument('--precision', type=int, default=0, help='знаков после запятой в координатах (0 = целые)')
     ap.add_argument('--edge-smooth-thick', type=float, default=4.5, help='сглаживание кромки у ШИРОКИХ форм, px оригинала')
     ap.add_argument('--edge-smooth', type=float, default=1.2, help='сглаживание контура, px оригинала (больше = глаже, но тонкие засечки теряют остроту)')
-    ap.add_argument('--edge-level', type=float, default=0.5, help='на какой доле перехода к фону проводить границу (0.5 = середина)')
+    ap.add_argument('--edge-level', type=float, default=0.58, help='на какой доле перехода к фону проводить границу (0.5 = середина)')
     ap.add_argument('--alpha-blur', type=float, default=0.3, help='лёгкое размытие перед поиском границы, px оригинала')
     ap.add_argument('--contour-up', type=int, default=3, help='во сколько раз увеличивать карту для точной (субпиксельной) границы')
     ap.add_argument('--raster-scale', type=int, default=2, help='масштаб растра контура перед обводкой potrace')
@@ -389,16 +429,19 @@ def main():
     ap.add_argument('--lum-soft', type=float, default=20.0)
     ap.add_argument('--soften', type=float, default=1.0, help='лёгкое смягчение кромки, px входа (0 = совсем чёткая); ~1 похоже на фотографию')
     ap.add_argument('--fg-erode', type=float, default=1.3, help='отступ от кромки, откуда берётся яркость тела, px оригинала')
-    ap.add_argument('--shadow-levels', type=float, nargs='*', default=[0.03, 0.07, 0.12, 0.17], help='пороги затемнения для слоёв тени')
+    ap.add_argument('--shadow-levels', type=float, nargs='*', default=None, help='пороги затемнения для слоёв тени; по умолчанию подбираются сами; пустой список — без тени')
+    ap.add_argument('--shadow-tail', type=float, default=1.0, help='>1 — больше ступеней у самой тёмной части тени (у кромки)')
+    ap.add_argument('--shadow-count', type=int, default=5, help='сколько слоёв тени при автоподборе')
     ap.add_argument('--shadow-ref', type=float, default=0.10, help='затемнение, по которому калибруется цвет тени')
+    ap.add_argument('--shadow-fit-colors', type=int, default=1, help='подбирать цвет каждого слоя тени по оригиналу (1) или один общий цвет (0)')
     ap.add_argument('--shadow-strength', type=float, default=1.0, help='множитель силы тени')
-    ap.add_argument('--shadow-region-smooth', type=float, default=1.0, help='сглаживание областей тени, px оригинала')
-    ap.add_argument('--shadow-smooth', type=float, default=0.5)
+    ap.add_argument('--shadow-region-smooth', type=float, default=0.6, help='сглаживание областей тени, px оригинала')
+    ap.add_argument('--shadow-smooth', type=float, default=0.4)
     ap.add_argument('--shadow-reach', type=float, default=9)
-    ap.add_argument('--shadow-blur', type=float, default=1.0, help='размытие тени, px оригинала')
+    ap.add_argument('--shadow-blur', type=float, default=0.6, help='размытие тени, px оригинала (больше 0.5 уже ухудшает точность)')
     ap.add_argument('--shadow-opacity', type=float, default=0.085, help='прозрачность одного слоя тени (слоёв несколько)')
     ap.add_argument('--shadow-color', type=int, nargs=3, default=[128, 62, 84], metavar=('R', 'G', 'B'))
-    ap.add_argument('--shadow-opt', type=float, default=5.0, help='упрощение контуров тени (она размыта, можно грубо)')
+    ap.add_argument('--shadow-opt', type=float, default=2.0, help='упрощение контуров тени (она размыта, можно грубо)')
     ap.add_argument('--shadow-dx', type=float, default=0.0)
     ap.add_argument('--shadow-dy', type=float, default=0.0)
     ap.add_argument('--crop', type=int, nargs=4, metavar=('X0', 'Y0', 'X1', 'Y1'), help='взять только область входной картинки (например, одну монограмму)')
